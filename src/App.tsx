@@ -1,165 +1,175 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Sparkles } from "lucide-react";
+import { ArrowLeft, Heart, Mail, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  ASK,
   CLOSING_LINE,
   LETTER_PARAGRAPHS,
   LETTER_SUBTITLE,
   NAME,
-  NO_SURRENDERS_AFTER,
-  QUESTION,
 } from "@/content/steps";
 import {
   trackAbandoned,
   trackLetterFinished,
+  trackOpenedLetter,
   trackPageOpen,
-  trackReachedEnd,
-  trackSaidYes,
   trackWhatsAppClicked,
   whatsappLink,
 } from "@/lib/notify";
 
-const FLOAT_EMOJIS = ["💗", "❤️", "✨", "😄", "💫", "💭"];
-
-type Phase = "question" | "letter";
+type Phase = "ask" | "letter";
 
 function randBetween(min: number, max: number) {
   return Math.random() * (max - min) + min;
 }
 
-function FloatingEmojis() {
-  const [floaters] = useState(() =>
-    Array.from({ length: 16 }).map((_, i) => ({
+/** Sets the entrance delay for a `.rise` element. */
+function delay(ms: number) {
+  return { "--d": `${ms}ms` } as React.CSSProperties;
+}
+
+/** Fixed night-sky background: glow, twinkling stars, and slow drifting hearts. */
+function Backdrop() {
+  const [stars] = useState(() =>
+    Array.from({ length: 45 }).map((_, i) => ({
       id: i,
       left: randBetween(0, 100),
-      size: randBetween(14, 30),
-      duration: randBetween(10, 20),
-      delay: randBetween(0, 14),
-      drift: randBetween(-30, 30),
-      emoji: FLOAT_EMOJIS[Math.floor(Math.random() * FLOAT_EMOJIS.length)],
+      top: randBetween(0, 100),
+      size: randBetween(1, 2.6),
+      duration: randBetween(2.5, 6),
+      delay: randBetween(0, 6),
+    })),
+  );
+  const [hearts] = useState(() =>
+    Array.from({ length: 12 }).map((_, i) => ({
+      id: i,
+      left: randBetween(0, 100),
+      size: randBetween(10, 26),
+      duration: randBetween(14, 26),
+      delay: randBetween(0, 18),
+      drift: randBetween(-40, 40),
+      peak: randBetween(0.2, 0.55),
+      blur: Math.random() < 0.4 ? 2 : 0,
     })),
   );
 
   return (
-    <div className="pointer-events-none fixed inset-0 overflow-hidden">
-      {floaters.map((f) => (
+    <div aria-hidden className="night pointer-events-none fixed inset-0 overflow-hidden">
+      <div className="aurora aurora-a" />
+      <div className="aurora aurora-b" />
+      <div className="aurora aurora-c" />
+
+      {stars.map((s) => (
         <span
-          key={f.id}
-          className="animate-float-up absolute bottom-0 select-none opacity-0"
+          key={s.id}
+          className="star"
+          style={{
+            left: `${s.left}%`,
+            top: `${s.top}%`,
+            width: s.size,
+            height: s.size,
+            animationDuration: `${s.duration}s`,
+            animationDelay: `${s.delay}s`,
+          }}
+        />
+      ))}
+
+      {hearts.map((h) => (
+        <Heart
+          key={h.id}
+          className="animate-float-up absolute bottom-0 fill-rose-400 text-rose-400 opacity-0"
           style={
             {
-              left: `${f.left}%`,
-              fontSize: `${f.size}px`,
-              animationDuration: `${f.duration}s`,
-              animationDelay: `${f.delay}s`,
-              "--drift": `${f.drift}px`,
+              left: `${h.left}%`,
+              width: h.size,
+              height: h.size,
+              filter: h.blur ? `blur(${h.blur}px)` : undefined,
+              animationDuration: `${h.duration}s`,
+              animationDelay: `${h.delay}s`,
+              "--drift": `${h.drift}px`,
+              "--peak": h.peak,
             } as React.CSSProperties
           }
-        >
-          {f.emoji}
-        </span>
+        />
       ))}
     </div>
   );
 }
 
-function QuestionScreen({ onYes }: { onYes: (dodges: number) => void }) {
-  const [dodges, setDodges] = useState(0);
-  const [noPos, setNoPos] = useState<{ x: number; y: number } | null>(null);
-  const noRef = useRef<HTMLButtonElement>(null);
-  const lastDodgeAt = useRef(0);
+const WHATSAPP_BUTTON =
+  "sheen h-14 w-full rounded-full bg-gradient-to-r from-emerald-400 to-green-500 px-9 text-lg font-semibold text-emerald-950 shadow-[0_12px_40px_-8px_rgba(52,211,153,0.75)] transition-transform duration-300 hover:scale-[1.03] hover:from-emerald-300 hover:to-green-400 active:scale-[0.98] sm:w-auto";
 
-  const surrendered = dodges >= NO_SURRENDERS_AFTER;
-  const noLabel = surrendered
-    ? QUESTION.surrenderLabel
-    : QUESTION.noLabels[Math.min(dodges, QUESTION.noLabels.length - 1)];
-  const yesScale = 1 + Math.min(dodges, NO_SURRENDERS_AFTER) * 0.1;
-
-  const dodge = useCallback(() => {
-    const now = Date.now();
-    if (now - lastDodgeAt.current < 250) return;
-    lastDodgeAt.current = now;
-
-    const btn = noRef.current;
-    const w = btn?.offsetWidth ?? 160;
-    const h = btn?.offsetHeight ?? 48;
-    const pad = 16;
-
-    // Re-roll until the button lands away from the center, where "Yes" lives.
-    let x = 0;
-    let y = 0;
-    for (let i = 0; i < 10; i++) {
-      x = randBetween(pad, Math.max(pad + 1, window.innerWidth - w - pad));
-      y = randBetween(pad, Math.max(pad + 1, window.innerHeight - h - pad));
-      const dx = x + w / 2 - window.innerWidth / 2;
-      const dy = y + h / 2 - window.innerHeight / 2;
-      if (Math.hypot(dx, dy) > 180) break;
-    }
-
-    setNoPos({ x, y });
-    setDodges((d) => d + 1);
-  }, []);
+function AskScreen({ onOpenLetter }: { onOpenLetter: () => void }) {
+  const waLink = whatsappLink();
 
   return (
-    <div className="relative z-10 flex min-h-svh flex-col items-center justify-center px-6 text-center">
-      <Heart
-        className="animate-heartbeat mb-6 size-14 fill-rose-500 text-rose-500 sm:size-16"
-        strokeWidth={1.5}
-      />
-
-      <p className="animate-pop-in text-base font-semibold text-rose-700 sm:text-lg">
-        {QUESTION.intro}
-      </p>
-
-      <h1 className="animate-pop-in mt-5 max-w-3xl text-balance text-xl font-bold leading-snug text-rose-950 sm:text-2xl">
-        {QUESTION.note}
-      </h1>
-
-      <p className="animate-pop-in mt-6 max-w-xl text-balance text-base font-semibold leading-relaxed text-rose-900/80 sm:text-lg">
-        {QUESTION.line}
-      </p>
-
-      <p className="animate-pop-in mt-3 text-sm font-medium text-rose-900/60 sm:text-base">
-        {QUESTION.hint}
-      </p>
-
-      <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-        <Button
-          type="button"
-          size="lg"
-          onClick={() => onYes(dodges)}
-          style={{ transform: `scale(${yesScale})` }}
-          className="h-13 rounded-full bg-gradient-to-r from-rose-600 to-pink-600 px-10 text-lg font-bold text-white shadow-xl transition-transform duration-300 hover:from-rose-700 hover:to-pink-700"
-        >
-          {QUESTION.yesLabel}
-        </Button>
-
-        <button
-          ref={noRef}
-          type="button"
-          onPointerEnter={surrendered ? undefined : dodge}
-          onPointerDown={surrendered ? undefined : (e) => {
-            e.preventDefault();
-            dodge();
-          }}
-          onClick={surrendered ? () => onYes(dodges) : undefined}
-          style={
-            noPos
-              ? { position: "fixed", left: noPos.x, top: noPos.y, zIndex: 50 }
-              : undefined
-          }
-          className="h-12 rounded-full border-2 border-rose-300 bg-white/80 px-8 text-base font-semibold text-rose-700 shadow-md backdrop-blur-sm transition-all duration-200 hover:bg-white"
-        >
-          {noLabel}
-        </button>
+    <main className="relative z-10 flex min-h-svh flex-col items-center justify-center px-6 py-14 text-center">
+      <div className="rise relative mb-8 grid place-items-center sm:mb-10">
+        <span className="heart-ring" />
+        <span className="heart-ring heart-ring-2" />
+        <Heart
+          className="animate-heartbeat size-14 fill-rose-500 text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.75)] sm:size-16"
+          strokeWidth={1.5}
+        />
       </div>
 
-      {dodges > 0 && !surrendered && (
-        <p className="mt-8 text-sm italic text-rose-900/50">
-          The No button seems scared of you… wonder why. 🤔
-        </p>
+      <p
+        className="rise flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.22em] text-rose-200/80 sm:text-sm sm:tracking-[0.3em]"
+        style={delay(150)}
+      >
+        <span className="h-px w-5 bg-rose-300/40 sm:w-10" />
+        {ASK.intro}
+        <span className="h-px w-5 bg-rose-300/40 sm:w-10" />
+      </p>
+
+      <h1
+        className="rise text-gradient font-display mt-6 max-w-4xl text-balance text-[2.5rem] font-medium italic leading-[1.1] sm:text-6xl lg:text-7xl"
+        style={delay(350)}
+      >
+        {ASK.question}
+      </h1>
+
+      <p
+        className="rise font-display mt-2 max-w-4xl text-balance text-[2.5rem] font-medium leading-[1.1] text-rose-50 sm:mt-3 sm:text-6xl lg:text-7xl"
+        style={delay(650)}
+      >
+        {ASK.want}
+      </p>
+
+      <p
+        className="rise mt-7 max-w-md text-balance text-base leading-relaxed text-rose-100/75 sm:mt-8 sm:text-lg"
+        style={delay(950)}
+      >
+        {ASK.line}
+      </p>
+
+      {waLink && (
+        <div className="rise mt-9 w-full max-w-xs sm:mt-10 sm:w-auto sm:max-w-none" style={delay(1200)}>
+          <Button asChild size="lg" className={WHATSAPP_BUTTON}>
+            <a
+              href={waLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackWhatsAppClicked("the first screen")}
+            >
+              <MessageCircle className="size-6" />
+              {ASK.buttonLabel}
+            </a>
+          </Button>
+        </div>
       )}
-    </div>
+
+      <div className="rise mt-5" style={delay(1400)}>
+        <button
+          type="button"
+          onClick={onOpenLetter}
+          className="inline-flex items-center gap-2 rounded-full border border-rose-200/25 bg-white/5 px-5 py-2.5 text-sm font-medium text-rose-100/90 backdrop-blur-sm transition-colors hover:border-rose-200/50 hover:bg-white/10"
+        >
+          <Mail className="size-4" />
+          {ASK.letterLink}
+        </button>
+      </div>
+    </main>
   );
 }
 
@@ -198,7 +208,7 @@ function useTypewriter(paragraphs: readonly string[], speedMs: number) {
   return { visible, done, skip: () => setCount(bounds.total) };
 }
 
-function FinalLetter() {
+function FinalLetter({ onBack }: { onBack: () => void }) {
   const waLink = whatsappLink();
   const { visible, done, skip } = useTypewriter(LETTER_PARAGRAPHS, 16);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -219,78 +229,96 @@ function FinalLetter() {
   }, [visible]);
 
   return (
-    <div className="relative z-10 mx-auto min-h-svh w-full max-w-2xl px-6 py-12 sm:py-16">
-      <div className="animate-pop-in text-center">
-        <Heart
-          className="mx-auto mb-3 size-12 fill-rose-500 text-rose-500 sm:size-14"
-          strokeWidth={1.5}
-        />
-        <h1 className="flex items-center justify-center gap-2 text-balance text-3xl font-bold text-rose-950 sm:text-4xl">
-          For you, {NAME} <Sparkles className="size-7 text-amber-500" />
-        </h1>
-        <p className="mt-2 text-sm text-rose-900/70 sm:text-base">{LETTER_SUBTITLE}</p>
-      </div>
+    <main className="relative z-10 mx-auto min-h-svh w-full max-w-2xl px-4 pb-12 pt-5 sm:px-6 sm:pb-16 sm:pt-8">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-rose-100/80 transition-colors hover:bg-white/10 hover:text-rose-50"
+      >
+        <ArrowLeft className="size-4" />
+        Back
+      </button>
 
-      <div className="mt-10 space-y-5 text-[16px] leading-relaxed text-rose-950/90 sm:text-lg">
-        {visible.map((text, i) =>
-          text.length === 0 ? null : (
-            <p key={LETTER_PARAGRAPHS[i]}>
-              {text}
-              {!done && text.length < LETTER_PARAGRAPHS[i].length && (
-                <span className="animate-pulse text-rose-500">▍</span>
-              )}
+      <article className="paper rise relative mt-9 rounded-[1.75rem] px-6 pb-10 pt-12 sm:px-12 sm:pb-14 sm:pt-16">
+        <div className="absolute -top-7 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-gradient-to-br from-rose-500 to-rose-700 shadow-[0_8px_24px_-4px_rgba(190,18,60,0.7)] ring-4 ring-[#fff9f2]">
+          <Heart className="size-6 fill-white text-white" strokeWidth={1.5} />
+        </div>
+
+        <header className="text-center">
+          <p className="text-[11px] font-medium uppercase tracking-[0.3em] text-rose-700/70">
+            A letter
+          </p>
+          <h1 className="font-display mt-3 text-balance text-4xl font-medium italic text-[#4a1226] sm:text-5xl">
+            For you, {NAME}
+          </h1>
+          <p className="mt-3 text-sm text-[#8a5a68] sm:text-base">{LETTER_SUBTITLE}</p>
+          <div className="mt-6 flex items-center justify-center gap-3 text-rose-400">
+            <span className="h-px w-12 bg-rose-300/70" />
+            <Heart className="size-3 fill-current" />
+            <span className="h-px w-12 bg-rose-300/70" />
+          </div>
+        </header>
+
+        <div className="font-display mt-8 space-y-5 text-[1.0625rem] leading-[1.75] text-[#3b1a26] sm:text-xl sm:leading-[1.8]">
+          {visible.map((text, i) =>
+            text.length === 0 ? null : (
+              <p key={LETTER_PARAGRAPHS[i]}>
+                {text}
+                {!done && text.length < LETTER_PARAGRAPHS[i].length && (
+                  <span className="animate-pulse text-rose-500">▍</span>
+                )}
+              </p>
+            ),
+          )}
+
+          {done && (
+            <p className="rise font-script pt-3 text-right text-2xl leading-snug text-rose-700 sm:text-3xl">
+              {CLOSING_LINE}
             </p>
-          ),
-        )}
-
-        {done && (
-          <p className="animate-pop-in pt-2 text-right italic">{CLOSING_LINE}</p>
-        )}
-      </div>
-
-      {!done && (
-        <div className="mt-8 text-center">
-          <button
-            type="button"
-            onClick={skip}
-            className="text-sm font-semibold text-rose-500 underline-offset-4 hover:underline"
-          >
-            Skip to the end ✨
-          </button>
+          )}
         </div>
-      )}
 
-      {done && waLink && (
-        <div className="animate-pop-in mt-10 flex flex-col items-center gap-2 pb-8">
-          <p className="text-sm text-rose-900/70">No pressure, only if you want to 👇</p>
-          <Button
-            asChild
-            size="lg"
-            className="h-12 rounded-full bg-emerald-500 px-8 text-base font-semibold text-white shadow-lg hover:bg-emerald-600"
-          >
-            <a
-              href={waLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => trackWhatsAppClicked()}
+        {!done && (
+          <div className="mt-8 text-center">
+            <button
+              type="button"
+              onClick={skip}
+              className="rounded-full border border-rose-300/70 px-4 py-2 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-100"
             >
-              <MessageCircle className="size-5" />
-              Say hi on WhatsApp 💌
-            </a>
-          </Button>
-        </div>
-      )}
+              Skip to the end
+            </button>
+          </div>
+        )}
+
+        {done && waLink && (
+          <div className="rise mt-10 flex flex-col items-center gap-3 border-t border-rose-200/80 pt-8">
+            <p className="text-sm text-[#8a5a68]">No pressure, only if you want to</p>
+            <div className="w-full max-w-xs sm:w-auto sm:max-w-none">
+              <Button asChild size="lg" className={WHATSAPP_BUTTON}>
+                <a
+                  href={waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackWhatsAppClicked("the letter")}
+                >
+                  <MessageCircle className="size-6" />
+                  Say hi on WhatsApp
+                </a>
+              </Button>
+            </div>
+          </div>
+        )}
+      </article>
 
       <div ref={bottomRef} />
-    </div>
+    </main>
   );
 }
 
 function App() {
-  const [phase, setPhase] = useState<Phase>("question");
+  const [phase, setPhase] = useState<Phase>("ask");
   const trackedOpen = useRef(false);
-  const reachedEnd = useRef(false);
-  const phaseRef = useRef<Phase>("question");
+  const phaseRef = useRef<Phase>("ask");
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -304,9 +332,8 @@ function App() {
 
   useEffect(() => {
     function handleBeforeUnload() {
-      if (reachedEnd.current) return;
       trackAbandoned(
-        phaseRef.current === "question" ? "the question screen" : "the letter",
+        phaseRef.current === "ask" ? "the first screen" : "the letter",
       );
     }
 
@@ -314,18 +341,25 @@ function App() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
-  const handleYes = useCallback((dodges: number) => {
-    trackSaidYes(dodges);
-    reachedEnd.current = true;
-    trackReachedEnd();
+  const handleOpenLetter = useCallback(() => {
+    trackOpenedLetter();
     setPhase("letter");
     window.scrollTo({ top: 0 });
   }, []);
 
+  const handleBack = useCallback(() => {
+    setPhase("ask");
+    window.scrollTo({ top: 0 });
+  }, []);
+
   return (
-    <div className="relative min-h-svh w-full bg-gradient-to-br from-rose-200 via-pink-200 to-rose-100">
-      <FloatingEmojis />
-      {phase === "question" ? <QuestionScreen onYes={handleYes} /> : <FinalLetter />}
+    <div className="relative min-h-svh w-full">
+      <Backdrop />
+      {phase === "ask" ? (
+        <AskScreen onOpenLetter={handleOpenLetter} />
+      ) : (
+        <FinalLetter onBack={handleBack} />
+      )}
     </div>
   );
 }

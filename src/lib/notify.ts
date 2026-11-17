@@ -36,24 +36,16 @@ export function trackPageOpen() {
   trackEvent("👀 OPENED the page");
 }
 
-export function trackSaidYes(dodges: number) {
-  trackEvent(
-    dodges > 0
-      ? `💘 Clicked YES — after chasing the No button ${dodges} time${dodges === 1 ? "" : "s"} 😂`
-      : "💘 Clicked YES on the first try (zero hesitation!)",
-  );
-}
-
-export function trackReachedEnd() {
-  trackEvent("💌 REACHED the final letter");
+export function trackOpenedLetter() {
+  trackEvent("💌 OPENED the letter");
 }
 
 export function trackLetterFinished() {
   trackEvent("📖 Watched the whole letter type out (she read everything!)");
 }
 
-export function trackWhatsAppClicked() {
-  trackEvent("💬 Tapped the WhatsApp button!!");
+export function trackWhatsAppClicked(where: string) {
+  trackEvent(`💬 Tapped the WhatsApp button on ${where}!!`);
 }
 
 export function trackAbandoned(where: string) {
