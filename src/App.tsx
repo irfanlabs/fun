@@ -114,8 +114,15 @@ function AskScreen({ onOpenLetter }: { onOpenLetter: () => void }) {
       </div>
 
       <p
+        className="rise font-script mb-6 max-w-2xl text-balance text-3xl leading-snug text-rose-300 drop-shadow-[0_0_18px_rgba(244,63,94,0.55)] sm:mb-8 sm:text-4xl"
+        style={delay(100)}
+      >
+        {ASK.love}
+      </p>
+
+      <p
         className="rise flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.22em] text-rose-200/80 sm:text-sm sm:tracking-[0.3em]"
-        style={delay(150)}
+        style={delay(250)}
       >
         <span className="h-px w-5 bg-rose-300/40 sm:w-10" />
         {ASK.intro}

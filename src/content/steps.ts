@@ -2,6 +2,7 @@ export const NAME = "Alieha";
 
 /** Screen 1: one short ask and a WhatsApp button. */
 export const ASK = {
+  love: `I really love you, ${NAME}. Always have, always will. ❤️`,
   intro: `${NAME}, one last question.`,
   question: "Can we please talk this out?",
   want: "I really want you in my life.",
